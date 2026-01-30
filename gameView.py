@@ -70,6 +70,20 @@ class LevelView(arcade.View):
         self.move_speed = 5
         self.rotation_speed = 0.05
 
+        # Настройки 2.5D
+        self.fov = 90 / 180 * 3.1415
+        self.max_distance = 100
+        self.cell_size = 70
+
+        # Загужаем слои карты двумерными списками
+
+        layers = self.tile_map.tiled_map.layers
+        layers_ids = {
+            i.name: i.id - 1 for i in layers
+        }  # Сопоставление имён слоёв к их номерам
+
+        self.walls_map = self.tile_map.tiled_map.layers[layers_ids["walls"]].data[::-1]
+
     def __del__(self):
         self.ui_info.disable()
         self.ui_info.remove_handlers()
@@ -185,4 +199,105 @@ class LevelView(arcade.View):
 
     def draw_2_5d(self):
         """2.5D вид (вид от первого лица)"""
-        arcade.text.draw_text("2.5D", 0, 80)
+        screen_width = self.window.width
+        screen_height = self.window.height
+
+        # Рисуем пол и потолок
+        floor_height = screen_height // 2
+        arcade.draw_rect_filled(
+            arcade.XYWH(
+                screen_width // 2,
+                floor_height // 2,
+                screen_width,
+                floor_height,
+            ),
+            arcade.color.DARK_GRAY,
+        )
+        arcade.draw_rect_filled(
+            arcade.XYWH(
+                screen_width // 2,
+                screen_height - floor_height // 2,
+                screen_width,
+                floor_height,
+            ),
+            arcade.color.DARK_SLATE_BLUE,
+        )
+
+        # Количество лучей для ray casting
+        num_rays = screen_width // 5
+        ray_angle_step = self.fov / num_rays
+
+        # Начинаем с левого края поля зрения
+        current_angle = self.player.radians - self.fov / 2
+
+        for ray in range(num_rays):
+            # Вычисляем вектор направления луча
+            ray_dir_y = math.cos(current_angle)
+            ray_dir_x = math.sin(current_angle)
+
+            # Позиция для проверки столкновений
+            ray_x = self.player.center_x
+            ray_y = self.player.center_y
+
+            # Длина луча
+            distance = 0
+
+            # Проверяем столкновения с помощью DDA алгоритма
+            while distance < self.max_distance * self.cell_size:
+                ray_x += ray_dir_x
+                ray_y += ray_dir_y
+                distance += 1
+
+                # Проверяем, попали ли в стену
+                map_x = int(ray_x / self.cell_size)
+                map_y = int(ray_y / self.cell_size)
+
+                # Проверяем границы карты
+                if (
+                    map_x < 0
+                    or map_y < 0
+                    or map_y >= len(self.walls_map)
+                    or map_x >= len(self.walls_map[0])
+                ):
+                    distance = self.max_distance * self.cell_size
+                    break
+
+                if self.walls_map[map_y][map_x] != 0:
+                    # Корректируем дистанцию для изометрии
+                    distance *= math.cos(current_angle - self.player.radians)
+                    break
+
+            # Ограничиваем максимальную дистанцию
+            distance = min(distance, self.max_distance * self.cell_size)
+
+            # Вычисляем высоту стены на экране
+            wall_height = min(
+                screen_height, (self.cell_size * screen_height) / distance
+            )
+
+            # Цвет стены в зависимости от дистанции
+            intensity = max(
+                0.3, 1.0 - distance / (self.max_distance * self.cell_size)
+            )
+
+            color = (
+                100 * intensity,
+                150 * intensity,
+                255 * intensity,
+            )
+
+            strip_width = screen_width / num_rays
+            strip_x = ray * strip_width
+
+            arcade.draw_rect_filled(
+                arcade.XYWH(
+                    strip_x + strip_width / 2,
+                    screen_height / 2,
+                    strip_width,
+                    wall_height,
+                ),
+                color,
+            )
+
+            # Переходим к следующему лучу
+            current_angle += ray_angle_step
