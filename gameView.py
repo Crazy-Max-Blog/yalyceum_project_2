@@ -1,0 +1,188 @@
+import arcade
+
+from pathlib import Path
+
+import math
+
+from pauseView import PauseView
+from UI_GameInfo import UI_GameInfo
+from victoryView import VictoryView
+
+CAMERA_LERP = 0.15
+
+
+def limit_value(value, min_value, max_value):
+    return max(min(value, max_value), min_value)
+
+
+V2D = 0
+V3D = 1
+
+
+class LevelView(arcade.View):
+    def __init__(
+        self, selectGameView: arcade.View, path, num_of_level, num_of_levels, view=V2D
+    ):
+        super().__init__()
+        self.selectGameView = selectGameView
+
+        self.num_of_level = num_of_level
+        self.num_of_levels = num_of_levels
+
+        arcade.set_background_color(arcade.color.DARK_GREEN)
+
+        self.world_camera = arcade.camera.Camera2D()
+        self.gui_camera = arcade.camera.Camera2D()
+
+        self.player_list = arcade.SpriteList()
+
+        self.path = Path(path)
+        self.tile_map = arcade.load_tilemap(self.path / f"levels/{num_of_level}.tmx")
+
+        self.wall_list = self.tile_map.sprite_lists["walls"]
+        self.coin_list = self.tile_map.sprite_lists["coins"]
+        self.exit_list = self.tile_map.sprite_lists["exit"]
+
+        self.map_width = self.tile_map.width * self.tile_map.tile_width
+        self.map_height = self.tile_map.height * self.tile_map.tile_height
+
+        self.player = arcade.Sprite(
+            "player.png",
+            1,  # Scale
+        )
+
+        self.player.center_x = int(self.tile_map.tile_width * 1.5)
+        self.player.center_y = int(self.tile_map.tile_height * 1.5)
+        self.player_list.append(self.player)
+
+        self.physics_engine = arcade.PhysicsEngineSimple(self.player, self.wall_list)
+
+        self.keys_pressed = set()
+
+        # GUI
+        self.ui_info = UI_GameInfo()
+
+        # Time
+        self.time = 0
+
+        # Настройки
+        self.view = view
+        self.move_speed = 5
+        self.rotation_speed = 0.05
+
+    def __del__(self):
+        self.ui_info.disable()
+        self.ui_info.remove_handlers()
+        self.on_hide_view()
+        for i in self.__dict__.values():
+            del i
+
+    def pause(self):
+        self.window.show_view(PauseView(self, self.selectGameView))
+
+    def on_key_press(self, key, modifiers):
+        if key == arcade.key.ESCAPE:
+            self.gui_camera.use()
+            self.pause()
+        if key == arcade.key.TAB:
+            self.view = V3D if self.view == V2D else V2D
+        self.keys_pressed.add(key)
+
+    def on_key_release(self, key, modifiers):
+        if key in self.keys_pressed:
+            self.keys_pressed.remove(key)
+        if key == arcade.key.UP or key == arcade.key.DOWN:
+            self.player.change_y = 0
+            self.player.change_x = 0
+
+    def on_draw(self):
+        self.clear()
+
+        if self.view == V2D:
+            self.world_camera.use()
+            self.wall_list.draw()
+            self.exit_list.draw()
+            self.coin_list.draw()
+            self.player_list.draw()
+        else:
+            self.gui_camera.use()
+            self.draw_2_5d()
+
+        self.ui_info.draw()
+
+    def on_update(self, delta_time):
+        self.physics_engine.update()
+
+        if arcade.key.W in self.keys_pressed or arcade.key.UP in self.keys_pressed:
+            self.player.change_x = math.sin(self.player.radians) * self.move_speed
+            self.player.change_y = math.cos(self.player.radians) * self.move_speed
+        elif arcade.key.S in self.keys_pressed or arcade.key.DOWN in self.keys_pressed:
+            self.player.change_x = -math.sin(self.player.radians) * self.move_speed
+            self.player.change_y = -math.cos(self.player.radians) * self.move_speed
+
+        if arcade.key.A in self.keys_pressed or arcade.key.LEFT in self.keys_pressed:
+            self.player.radians -= self.rotation_speed
+        elif arcade.key.D in self.keys_pressed or arcade.key.RIGHT in self.keys_pressed:
+            self.player.radians += self.rotation_speed
+
+        position = (
+            limit_value(
+                self.player.center_x,
+                self.window.width // 2,
+                self.map_width - self.window.width // 2,
+            ),
+            limit_value(
+                self.player.center_y,
+                self.window.height // 2,
+                self.map_height - self.window.height // 2,
+            ),
+        )
+
+        self.world_camera.position = arcade.math.lerp_2d(
+            self.world_camera.position,
+            position,
+            CAMERA_LERP,
+        )
+
+        # Time
+        new_time = self.time + delta_time
+        if int(self.time) < int(new_time):
+            self.ui_info.time = int(self.time)
+        self.time = new_time
+
+        # Coins
+        for coin in self.coin_list:
+            coin: arcade.Sprite
+            if arcade.check_for_collision(self.player, coin):
+                self.ui_info.coins += 1
+                coin.remove_from_sprite_lists()
+
+        # Exit
+        for exit in self.exit_list:
+            if arcade.check_for_collision(self.player, exit):
+                self.window.show_view(
+                    VictoryView(
+                        self.selectGameView,
+                        self.path,
+                        self.num_of_level,
+                        self.num_of_levels,
+                        self.ui_info.coins,
+                        int(self.time),
+                        LevelView,
+                        self.view,
+                    )
+                )
+                self.__del__()
+
+        return super().on_update(delta_time)
+
+    def on_resize(self, width: int, height: int):
+        super().on_resize(width, height)
+
+        self.world_camera.match_window()
+        self.gui_camera.match_window()
+        self.ui_info.on_resize(width, height)
+
+    def draw_2_5d(self):
+        """2.5D вид (вид от первого лица)"""
+        arcade.text.draw_text("2.5D", 0, 80)
