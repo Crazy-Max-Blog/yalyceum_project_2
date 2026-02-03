@@ -83,6 +83,8 @@ class LevelView(arcade.View):
         }  # Сопоставление имён слоёв к их номерам
 
         self.walls_map = self.tile_map.tiled_map.layers[layers_ids["walls"]].data[::-1]
+        self.coins_map = self.tile_map.tiled_map.layers[layers_ids["coins"]].data[::-1]
+        self.exit_map = self.tile_map.tiled_map.layers[layers_ids["exit"]].data[::-1]
 
     def __del__(self):
         self.ui_info.disable()
@@ -169,6 +171,17 @@ class LevelView(arcade.View):
             coin: arcade.Sprite
             if arcade.check_for_collision(self.player, coin):
                 self.ui_info.coins += 1
+                self.coins_map[
+                    int(
+                        (coin.center_y - self.tile_map.tile_height // 2)
+                        / self.tile_map.tile_height
+                    )
+                ][
+                    int(
+                        (coin.center_x - self.tile_map.tile_width // 2)
+                        / self.tile_map.tile_width
+                    )
+                ] = 0
                 coin.remove_from_sprite_lists()
 
         # Exit
@@ -242,6 +255,45 @@ class LevelView(arcade.View):
             # Длина луча
             distance = 0
 
+            def draw_column(distance, ray, color):
+                """Рисует вертикальную полоску стены"""
+
+                # Ограничиваем максимальную дистанцию
+                distance = min(distance, self.max_distance * self.cell_size)
+
+                # Вычисляем высоту стены на экране
+                wall_height = min(
+                    screen_height, (self.cell_size * screen_height) / distance
+                )
+
+                # Цвет стены в зависимости от дистанции
+                intensity = max(
+                    0.3, 1.0 - distance / (self.max_distance * self.cell_size)
+                )
+
+                color = (
+                    int(color[0] * intensity),
+                    int(color[1] * intensity),
+                    int(color[2] * intensity),
+                    255 if len(color) == 3 else color[3],
+                )
+
+                strip_width = screen_width / num_rays
+                strip_x = ray * strip_width
+
+                arcade.draw_rect_filled(
+                    arcade.XYWH(
+                        strip_x + strip_width / 2,
+                        screen_height / 2,
+                        strip_width,
+                        wall_height,
+                    ),
+                    color,
+                )
+
+            money_distance = 0
+            exit_distance = 0
+
             # Проверяем столкновения с помощью DDA алгоритма
             while distance < self.max_distance * self.cell_size:
                 ray_x += ray_dir_x
@@ -267,37 +319,23 @@ class LevelView(arcade.View):
                     distance *= math.cos(current_angle - self.player.radians)
                     break
 
-            # Ограничиваем максимальную дистанцию
-            distance = min(distance, self.max_distance * self.cell_size)
+                if self.coins_map[map_y][map_x] != 0 and money_distance == 0:
+                    # Корректируем дистанцию для изометрии
+                    money_distance = distance * math.cos(
+                        current_angle - self.player.radians
+                    )
 
-            # Вычисляем высоту стены на экране
-            wall_height = min(
-                screen_height, (self.cell_size * screen_height) / distance
-            )
+                if self.exit_map[map_y][map_x] != 0 and exit_distance == 0:
+                    # Корректируем дистанцию для изометрии
+                    exit_distance = distance * math.cos(
+                        current_angle - self.player.radians
+                    )
 
-            # Цвет стены в зависимости от дистанции
-            intensity = max(
-                0.3, 1.0 - distance / (self.max_distance * self.cell_size)
-            )
-
-            color = (
-                100 * intensity,
-                150 * intensity,
-                255 * intensity,
-            )
-
-            strip_width = screen_width / num_rays
-            strip_x = ray * strip_width
-
-            arcade.draw_rect_filled(
-                arcade.XYWH(
-                    strip_x + strip_width / 2,
-                    screen_height / 2,
-                    strip_width,
-                    wall_height,
-                ),
-                color,
-            )
+            draw_column(distance, ray, (100, 150, 255))
+            if money_distance != 0:
+                draw_column(money_distance, ray, (255, 255, 0, 100))
+            if exit_distance != 0:
+                draw_column(exit_distance, ray, (0, 255, 0, 100))
 
             # Переходим к следующему лучу
             current_angle += ray_angle_step
