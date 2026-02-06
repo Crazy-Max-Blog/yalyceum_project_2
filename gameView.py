@@ -86,6 +86,18 @@ class LevelView(arcade.View):
         self.coins_map = self.tile_map.tiled_map.layers[layers_ids["coins"]].data[::-1]
         self.exit_map = self.tile_map.tiled_map.layers[layers_ids["exit"]].data[::-1]
 
+        # Sound
+        self.background_music = arcade.load_sound(":resources:/music/funkyrobot.mp3")
+        self.backgound_music_player = self.background_music.play(loop=True, volume=0.5)
+    
+    def on_show_view(self):
+        self.backgound_music_player.play()
+        super().on_show_view()
+    
+    def on_hide_view(self):
+        self.backgound_music_player.pause()
+        super().on_hide_view()
+
     def __del__(self):
         self.ui_info.disable()
         self.ui_info.remove_handlers()
