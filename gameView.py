@@ -89,6 +89,10 @@ class LevelView(arcade.View):
         # Sound
         self.background_music = arcade.load_sound(":resources:/music/funkyrobot.mp3")
         self.backgound_music_player = self.background_music.play(loop=True, volume=0.5)
+
+        self.coin_sound = arcade.load_sound(":resources:/sounds/coin2.wav")
+
+        self.won_sound = arcade.load_sound(":resources:/sounds/upgrade1.wav")
     
     def on_show_view(self):
         self.backgound_music_player.play()
@@ -195,6 +199,7 @@ class LevelView(arcade.View):
                     )
                 ] = 0
                 coin.remove_from_sprite_lists()
+                self.coin_sound.play()
 
         # Exit
         for exit in self.exit_list:
@@ -211,6 +216,7 @@ class LevelView(arcade.View):
                         self.view,
                     )
                 )
+                self.won_sound.play()
                 self.__del__()
 
         return super().on_update(delta_time)
